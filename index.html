@@ -11,6 +11,7 @@
     <meta property="og:description" content="Acesso rápido ao painel de rotas, abastecimentos, manutenções e checklists.">
     <meta property="og:url" content="https://qualitecne.github.io/rubi-frota/">
     <meta property="og:type" content="website">
+
     <!-- Bibliotecas Essenciais -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
@@ -764,7 +765,12 @@
                         finalDesps = mergeDespesas(desps, cloud.dados.despesas);
 
                         // 🌟 FUNDE AS INSPEÇÕES DA NUVEM COM AS LOCAIS
-                        if (cloud.dados.rotinas) finalRotinas = { ...cloud.dados.rotinas, ...rotinasSync };
+                        if (cloud.dados.rotinas) {
+                            finalRotinas = { ...cloud.dados.rotinas };
+                            Object.keys(rotinasSync || {}).forEach(placa => {
+                                finalRotinas[placa] = { ...(cloud.dados.rotinas[placa] || {}), ...(rotinasSync[placa] || {}) };
+                            });
+                        }
                         if (cloud.dados.historicoInspecoes) {
                             const localIds = new Set(histSync.map(h => h.id));
                             const faltantes = cloud.dados.historicoInspecoes.filter(h => !localIds.has(h.id));
@@ -906,7 +912,7 @@
                 let novosVeiculos = veiculos;
                 if (novaDespesa.km) { novosVeiculos = atualizarKmVeiculo(novaDespesa.km, placaAlvo); setVeiculos(novosVeiculos); }
 
-                const registoPronto = { ...novaDespesa, valor: valorFinal, descricao: descricaoFinal, placa: placaAlvo };
+                const registoPronto = { ...novaDespesa, id: novaDespesa.id || Date.now(), valor: valorFinal, descricao: descricaoFinal, placa: placaAlvo };
                 let novasDespesas = [...despesas];
                 
                 if (editingDespesaIndex !== null) { novasDespesas[editingDespesaIndex] = registoPronto; alert('✅ Registo atualizado!'); } 
@@ -1035,7 +1041,7 @@
                 if (rascunhoStr) {
                     try {
                         const parsed = JSON.parse(rascunhoStr);
-                        if (parsed && parsed.id === rota.id) { setExecucaoRota(parsed); return; }
+                        if (parsed && String(parsed.id) === String(rota.id)) { setExecucaoRota(parsed); return; }
                     } catch(e){}
                 }
                 const agora = new Date();
@@ -1054,7 +1060,7 @@
             const handleSalvarRascunhoRota = () => {
                 if (!execucaoRota) return;
                 localStorage.setItem(`rubi_frota_rascunho_rota_${execucaoRota.id}`, JSON.stringify(execucaoRota));
-                const novasRotas = rotas.map(r => r.id === execucaoRota.id ? { ...r, ...execucaoRota } : r);
+                const novasRotas = rotas.map(r => String(r.id) === String(execucaoRota.id) ? { ...r, ...execucaoRota } : r);
                 setRotas(novasRotas);
                 salvarNaNuvem(veiculos, despesas, lembretes, novasRotas);
                 setExecucaoRota(null);
@@ -1110,7 +1116,6 @@
                     const dataInBr = `${diaStr}/${mesStr}/${anoStr}`;
                     novaData = `${dataInBr} ${horaPartida} até ${dataFimBr} ${horaFim}`;
 
-                    // SE O CÓDIGO MUDOU, BLOQUEIA O CÓDIGO ANTIGO PARA NÃO VOLTAR DA NUVEM!
                     if (String(finalId) !== String(idAntigo)) {
                         novasDel = { ...deletedKeys, rotas: [...deletedKeys.rotas, idAntigo] };
                         setDeletedKeys(novasDel);
