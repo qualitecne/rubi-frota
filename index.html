@@ -2725,6 +2725,9 @@
                                     <button onClick={() => { setView('os'); setNovaDespesa({...defaultDespesa, categoria: 'Mecânica / Manutenção'}); }} className={`flex-1 flex flex-col items-center justify-center p-3 rounded-xl transition-colors ${view === 'os' ? 'text-blue-700 bg-blue-50' : 'text-slate-400 hover:bg-slate-50'}`}>
                                         <span className="text-2xl mb-1">🔧</span><span className="text-[10px] font-black uppercase tracking-wider">O.S.</span>
                                     </button>
+                                    <button onClick={() => { setView('inspecoes'); setExecucaoRota(null); }} className={`flex-1 flex flex-col items-center justify-center p-3 rounded-xl transition-colors ${view === 'inspecoes' ? 'text-red-600 bg-red-50' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                        <span className="text-2xl mb-1">🚨</span><span className="text-[10px] font-black uppercase tracking-wider">Inspeções</span>
+                                    </button>
                                 </>
                             )}
                         </div>
