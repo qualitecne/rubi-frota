@@ -1013,7 +1013,7 @@
                 let finalId = baseId; let counter = 2;
                 while(rotas.find(r => r.id === finalId)) { finalId = `${baseId}-${counter}`; counter++; }
 
-                const novaRota = { id: finalId, placa: placaAlvo, status: 'Pendente', origem: novaRotaGestor.origem, destino: novaRotaGestor.destino, observacoes: novaRotaGestor.observacoes, data: '', motorista: '', ajudante1: '', ajudante2: '', kmInicial: '', kmFinal: '', dataInicial: '', frete: '' };
+                const novaRota = { id: finalId, placa: placaAlvo, status: 'Pendente', origem: novaRotaGestor.origem, destino: novaRotaGestor.destino, observacoes: novaRotaGestor.observacoes, data: '', motorista: '', ajudante1: '', ajudante2: '', kmInicial: '', kmFinal: '', dataInicial: `${dia}/${mes}/20${yy}`, frete: '' };
                 const novasRotas = [...rotas, novaRota];
                 setRotas(novasRotas); salvarNaNuvem(veiculos, despesas, lembretes, novasRotas);
                 setNovaRotaGestor({origem: '', destino: '', observacoes: '', placa: ''}); 
@@ -1185,7 +1185,31 @@
             };
 
             const lembretesFiltrados = isGlobal ? lembretes : lembretes.filter(l => l.placa === veiculoAtivo);
-            const rotasFiltradas = (isGlobal ? rotasDashboard.slice().reverse() : rotasDashboard.filter(r => r.placa === veiculoAtivo).reverse()).filter(r => {
+            const extrairTimestampRota = (r) => {
+                const bruta = String(r.data || r.dataInicial || '').trim();
+                if (!bruta) return 0;
+                const parteData = bruta.split(' ')[0];
+                if (parteData.includes('/')) {
+                    const [d, m, a] = parteData.split('/');
+                    const ano = a && a.length === 2 ? `20${a}` : a;
+                    return new Date(`${ano}-${m}-${d}T12:00:00`).getTime() || 0;
+                }
+                if (parteData.includes('-')) {
+                    return new Date(`${parteData}T12:00:00`).getTime() || 0;
+                }
+                return 0;
+            };
+
+            const extrairDiaRota = (r) => {
+                if (r.status === 'Pendente') return '⏳ Viagens Pendentes (Aguardar Execução)';
+                const bruta = String(r.data || r.dataInicial || '').trim();
+                if (!bruta) return '📅 Sem Data Registada';
+                const parteData = bruta.split(' ')[0];
+                if (parteData.includes('-')) return `📅 ${parteData.split('-').reverse().join('/')}`;
+                return `📅 ${parteData}`;
+            };
+
+            const rotasFiltradas = (isGlobal ? rotasDashboard.slice() : rotasDashboard.filter(r => r.placa === veiculoAtivo)).filter(r => {
                 const termo = searchRota.toLowerCase();
                 const matchTexto = !termo || 
                     (r.id && String(r.id).toLowerCase().includes(termo)) ||
@@ -1199,6 +1223,10 @@
                     (filtroStatusRota === 'Conferida' ? r.conferida : r.status === filtroStatusRota);
 
                 return matchTexto && matchStatus;
+            }).sort((a, b) => {
+                if (a.status === 'Pendente' && b.status !== 'Pendente') return -1;
+                if (a.status !== 'Pendente' && b.status === 'Pendente') return 1;
+                return extrairTimestampRota(b) - extrairTimestampRota(a);
             });
             const rotasExibicao = userRole === 'OPERACIONAL' ? rotasFiltradas.filter(r => r.status === 'Pendente') : rotasFiltradas;
             
@@ -1380,7 +1408,7 @@
                                 <p className="text-sm">Para ver ou preencher formulários, <strong>selecione a matrícula de um veículo específico no menu.</strong></p>
                             </div>
                         )}
-                        {!showCadastro && !showCadastroFunc && isGlobal && veiculos.length > 0 && userRole === 'OPERACIONAL' && (
+                        {!showCadastro && !showCadastroFunc && isGlobal && veiculos.length > 0 && userRole === 'OPERACIONAL' && view !== 'inspecoes' && (
                             <div className="bg-white p-10 text-center text-slate-500 rounded-3xl shadow-sm border border-slate-200 mt-10 max-w-2xl mx-auto">
                                 <span className="text-5xl block mb-4 opacity-50">👆</span>
                                 <h2 className="font-bold text-xl text-slate-700 mb-2">Selecione a Viatura</h2>
@@ -1418,7 +1446,7 @@
                                         <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-2">1. Selecione a viatura que vai conduzir:</label>
                                         <select className="w-full p-4 border-2 border-slate-200 rounded-xl bg-slate-50 font-black text-slate-700 text-lg outline-none focus:border-blue-500 transition mb-8" value={veiculoAtivo} onChange={e => { setVeiculoAtivo(e.target.value); setAcordeonAtivo(null); }}>
                                             <option value="TODOS">-- Toque aqui para escolher a Placa --</option>
-                                            {veiculos.map(v => <option key={v.placa} value={v.placa}>{v.placa} - {v.modelo}</option>)}
+                                            {veiculos.map(v => <option key={v.placa} value={v.placa}>{v.placa} - {v.veiculo || v.modelo}</option>)}
                                         </select>
 
                                         {veiculoAtivo !== 'TODOS' ? (
@@ -1504,7 +1532,7 @@
                                                         <button onClick={() => setAcordeonAtivo(isExpanded ? null : `gestor_${v.placa}`)} className="w-full flex justify-between items-center p-5 bg-slate-50 hover:bg-slate-100 transition">
                                                             <div className="flex flex-wrap items-center gap-3">
                                                                 <span className="bg-slate-800 text-white font-black px-4 py-2 rounded-xl text-sm tracking-widest shadow-sm">{v.placa}</span>
-                                                                <span className="font-bold text-slate-700">{v.modelo}</span>
+                                                                <span className="font-bold text-slate-700">{v.veiculo || v.modelo}</span>
                                                                 {pendentes.length > 0 ? (
                                                                     <span className="bg-red-100 text-red-700 text-[10px] font-black px-3 py-1.5 rounded-full uppercase tracking-wider animate-pulse border border-red-200">{pendentes.length} Pendente(s)</span>
                                                                 ) : (
@@ -1941,7 +1969,7 @@
                             </div>
                         )}
 
-                        {!showCadastro && !showCadastroFunc && veiculos.length > 0 && view !== 'dashboard' && (!isGlobal || view === 'historico' || view === 'rotas' || view === 'abastecimento' || view === 'os' || view === 'despesaGeral') && (
+                        {!showCadastro && !showCadastroFunc && veiculos.length > 0 && view !== 'dashboard' && view !== 'inspecoes' && (!isGlobal || view === 'historico' || view === 'rotas' || view === 'abastecimento' || view === 'os' || view === 'despesaGeral') && (
                             <div className="bg-white p-6 md:p-8 rounded-3xl shadow-[0_2px_10px_-3px_rgba(6,81,237,0.1)] border border-slate-200 animate-fade-in max-w-4xl mx-auto">
                                 
                                 {view === 'rotas' && (
@@ -2114,17 +2142,30 @@
                                                             </div>
                                                         )}
                                                     </div>
-                                                    {rotasExibicao.length === 0 ? <p className="text-sm text-slate-400 text-center py-6">Nenhuma rota registada para este veículo.</p> : null}
+
+                                                    {rotasExibicao.length === 0 ? <p className="text-sm text-slate-400 text-center py-6">Nenhuma rota encontrada para os critérios selecionados.</p> : null}
                                                     
-                                                    {rotasExibicao.map(r => {
+                                                    {rotasExibicao.map((r, idx) => {
                                                         const despesasDaRota = despesasIniciais.filter(d => String(d.rotaVinculada) === String(r.id));
                                                         const totalDespesasRota = despesasDaRota.reduce((sum, d) => sum + (parseFloat(d.valor) || 0), 0);
                                                         const valorFrete = parseFloat(r.frete) || 0;
                                                         const lucro = valorFrete - totalDespesasRota;
                                                         const margem = valorFrete > 0 ? ((lucro / valorFrete) * 100).toFixed(0) : 0;
                                                         
+                                                        const diaAtual = extrairDiaRota(r);
+                                                        const diaAnterior = idx > 0 ? extrairDiaRota(rotasExibicao[idx - 1]) : null;
+                                                        const mostrarCabecalhoData = diaAtual !== diaAnterior;
+
                                                         return (
-                                                            <div key={r.id} className={`p-5 rounded-2xl border ${r.status === 'Pendente' ? 'bg-amber-50/30 border-amber-200 shadow-sm' : 'bg-slate-50/50 border-slate-200 shadow-sm'}`}>
+                                                            <React.Fragment key={r.id}>
+                                                                {mostrarCabecalhoData && (
+                                                                    <div className="pt-4 pb-1 first:pt-0">
+                                                                        <span className={`inline-block text-[11px] font-black uppercase tracking-wider px-3 py-1.5 rounded-lg border shadow-sm ${r.status === 'Pendente' ? 'bg-amber-100 text-amber-800 border-amber-200' : 'bg-slate-800 text-white border-slate-700'}`}>
+                                                                            {diaAtual}
+                                                                        </span>
+                                                                    </div>
+                                                                )}
+                                                                <div className={`p-5 rounded-2xl border ${r.status === 'Pendente' ? 'bg-amber-50/30 border-amber-200 shadow-sm' : 'bg-slate-50/50 border-slate-200 shadow-sm'}`}>
                                                                 <div className="flex justify-between items-start mb-3 border-b border-slate-100 pb-3">
                                                                     <div>
                                                                         <div className="flex items-center gap-2 mb-1.5 flex-wrap">
@@ -2198,7 +2239,8 @@
                                                                         </div>
                                                                     )}
                                                                 </div>
-                                                            </div>
+                                                                </div>
+                                                            </React.Fragment>
                                                         )
                                                     })}
                                                 </div>
@@ -2762,20 +2804,20 @@
                                 </>
                             ) : (
                                 <>
-                                    <button onClick={() => { setView('rotas'); setExecucaoRota(null); }} className={`flex-1 flex flex-col items-center justify-center p-3 rounded-xl transition-colors ${view === 'rotas' ? 'text-blue-700 bg-blue-50' : 'text-slate-400 hover:bg-slate-50'}`}>
-                                        <span className="text-2xl mb-1">🗺️</span><span className="text-[10px] font-black uppercase tracking-wider">Viagens</span>
+                                    <button onClick={() => { setView('rotas'); setExecucaoRota(null); }} className={`flex-1 flex flex-col items-center justify-center py-2.5 rounded-xl transition-colors ${view === 'rotas' ? 'text-blue-700 bg-blue-50' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                        <span className="text-xl mb-0.5">🗺️</span><span className="text-[9px] font-black uppercase tracking-wider">Viagens</span>
                                     </button>
-                                    <button onClick={() => { setView('abastecimento'); setNovaDespesa({...defaultDespesa, categoria: 'Abastecimento'}); }} className={`flex-1 flex flex-col items-center justify-center p-3 rounded-xl transition-colors ${view === 'abastecimento' ? 'text-blue-700 bg-blue-50' : 'text-slate-400 hover:bg-slate-50'}`}>
-                                        <span className="text-2xl mb-1">⛽</span><span className="text-[10px] font-black uppercase tracking-wider">Posto</span>
+                                    <button onClick={() => { setView('abastecimento'); setNovaDespesa({...defaultDespesa, categoria: 'Abastecimento'}); }} className={`flex-1 flex flex-col items-center justify-center py-2.5 rounded-xl transition-colors ${view === 'abastecimento' ? 'text-blue-700 bg-blue-50' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                        <span className="text-xl mb-0.5">⛽</span><span className="text-[9px] font-black uppercase tracking-wider">Posto</span>
                                     </button>
-                                    <button onClick={() => { setView('despesaGeral'); setNovaDespesa({...defaultDespesa, categoria: 'Pedágio'}); }} className={`flex-1 flex flex-col items-center justify-center p-3 rounded-xl transition-colors ${view === 'despesaGeral' ? 'text-emerald-700 bg-emerald-50' : 'text-slate-400 hover:bg-slate-50'}`}>
-                                        <span className="text-2xl mb-1">💸</span><span className="text-[10px] font-black uppercase tracking-wider">Despesas</span>
+                                    <button onClick={() => { setView('despesaGeral'); setNovaDespesa({...defaultDespesa, categoria: 'Pedágio'}); }} className={`flex-1 flex flex-col items-center justify-center py-2.5 rounded-xl transition-colors ${view === 'despesaGeral' ? 'text-emerald-700 bg-emerald-50' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                        <span className="text-xl mb-0.5">💸</span><span className="text-[9px] font-black uppercase tracking-wider">Despesas</span>
                                     </button>
-                                    <button onClick={() => { setView('os'); setNovaDespesa({...defaultDespesa, categoria: 'Mecânica / Manutenção'}); }} className={`flex-1 flex flex-col items-center justify-center p-3 rounded-xl transition-colors ${view === 'os' ? 'text-blue-700 bg-blue-50' : 'text-slate-400 hover:bg-slate-50'}`}>
-                                        <span className="text-2xl mb-1">🔧</span><span className="text-[10px] font-black uppercase tracking-wider">O.S.</span>
+                                    <button onClick={() => { setView('os'); setNovaDespesa({...defaultDespesa, categoria: 'Mecânica / Manutenção'}); }} className={`flex-1 flex flex-col items-center justify-center py-2.5 rounded-xl transition-colors ${view === 'os' ? 'text-blue-700 bg-blue-50' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                        <span className="text-xl mb-0.5">🔧</span><span className="text-[9px] font-black uppercase tracking-wider">O.S.</span>
                                     </button>
-                                    <button onClick={() => { setView('inspecoes'); setExecucaoRota(null); }} className={`flex-1 flex flex-col items-center justify-center p-3 rounded-xl transition-colors ${view === 'inspecoes' ? 'text-red-600 bg-red-50' : 'text-slate-400 hover:bg-slate-50'}`}>
-                                        <span className="text-2xl mb-1">🚨</span><span className="text-[10px] font-black uppercase tracking-wider">Inspeções</span>
+                                    <button onClick={() => { setView('inspecoes'); setExecucaoRota(null); }} className={`flex-1 flex flex-col items-center justify-center py-2.5 rounded-xl transition-colors ${view === 'inspecoes' ? 'text-red-600 bg-red-50' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                        <span className="text-xl mb-0.5">🚨</span><span className="text-[9px] font-black uppercase tracking-wider">Inspeções</span>
                                     </button>
                                 </>
                             )}
