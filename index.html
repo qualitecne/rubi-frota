@@ -293,6 +293,8 @@
             const [searchTerm, setSearchTerm] = useState('');
             const [searchRota, setSearchRota] = useState('');
             const [filtroStatusRota, setFiltroStatusRota] = useState('TODOS');
+            const [filtroRotaDataInicio, setFiltroRotaDataInicio] = useState('');
+            const [filtroRotaDataFim, setFiltroRotaDataFim] = useState('');
             const [filtroHistCategoria, setFiltroHistCategoria] = useState('TODAS');
             const [filtroHistDataInicio, setFiltroHistDataInicio] = useState('');
             const [filtroHistDataFim, setFiltroHistDataFim] = useState('');
@@ -1185,31 +1187,39 @@
             };
 
             const lembretesFiltrados = isGlobal ? lembretes : lembretes.filter(l => l.placa === veiculoAtivo);
-            const extrairTimestampRota = (r) => {
+            const extrairIsoRota = (r) => {
                 const bruta = String(r.data || r.dataInicial || '').trim();
-                if (!bruta) return 0;
+                if (!bruta) return '';
                 const parteData = bruta.split(' ')[0];
                 if (parteData.includes('/')) {
                     const [d, m, a] = parteData.split('/');
-                    const ano = a && a.length === 2 ? `20${a}` : a;
-                    return new Date(`${ano}-${m}-${d}T12:00:00`).getTime() || 0;
+                    if (!d || !m || !a) return '';
+                    const ano = a.length === 2 ? `20${a}` : a;
+                    return `${ano}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
                 }
                 if (parteData.includes('-')) {
-                    return new Date(`${parteData}T12:00:00`).getTime() || 0;
+                    return parteData.substring(0, 10);
                 }
-                return 0;
+                return '';
+            };
+
+            const extrairTimestampRota = (r) => {
+                const iso = extrairIsoRota(r);
+                return iso ? (new Date(`${iso}T12:00:00`).getTime() || 0) : 0;
             };
 
             const extrairDiaRota = (r) => {
                 if (r.status === 'Pendente') return '⏳ Viagens Pendentes (Aguardar Execução)';
-                const bruta = String(r.data || r.dataInicial || '').trim();
-                if (!bruta) return '📅 Sem Data Registada';
-                const parteData = bruta.split(' ')[0];
-                if (parteData.includes('-')) return `📅 ${parteData.split('-').reverse().join('/')}`;
-                return `📅 ${parteData}`;
+                const iso = extrairIsoRota(r);
+                if (!iso) return '📅 Sem Data Registada';
+                return `📅 ${iso.split('-').reverse().join('/')}`;
             };
 
-            const rotasFiltradas = (isGlobal ? rotasDashboard.slice() : rotasDashboard.filter(r => r.placa === veiculoAtivo)).filter(r => {
+            const baseRotasLista = (filtroRotaDataInicio || filtroRotaDataFim)
+                ? (isGlobal ? rotas.slice() : rotas.filter(r => r.placa === veiculoAtivo))
+                : (isGlobal ? rotasDashboard.slice() : rotasDashboard.filter(r => r.placa === veiculoAtivo));
+
+            const rotasFiltradas = baseRotasLista.filter(r => {
                 const termo = searchRota.toLowerCase();
                 const matchTexto = !termo || 
                     (r.id && String(r.id).toLowerCase().includes(termo)) ||
@@ -1222,7 +1232,18 @@
                 const matchStatus = filtroStatusRota === 'TODOS' || 
                     (filtroStatusRota === 'Conferida' ? r.conferida : r.status === filtroStatusRota);
 
-                return matchTexto && matchStatus;
+                let matchData = true;
+                if (filtroRotaDataInicio || filtroRotaDataFim) {
+                    const iso = extrairIsoRota(r);
+                    if (!iso) {
+                        matchData = false;
+                    } else {
+                        if (filtroRotaDataInicio && iso < filtroRotaDataInicio) matchData = false;
+                        if (filtroRotaDataFim && iso > filtroRotaDataFim) matchData = false;
+                    }
+                }
+
+                return matchTexto && matchStatus && matchData;
             }).sort((a, b) => {
                 if (a.status === 'Pendente' && b.status !== 'Pendente') return -1;
                 if (a.status !== 'Pendente' && b.status === 'Pendente') return 1;
@@ -2110,34 +2131,57 @@
                                                 
                                                 <div className="p-4 md:p-6 space-y-4 bg-white">
                                                     <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3 mb-4">
-                                                        <div className="flex flex-col md:flex-row gap-3">
-                                                            <div className="relative flex-1">
-                                                                <span className="absolute left-4 top-3 text-slate-400 text-base">🔍</span>
+                                                        <div className="relative">
+                                                            <span className="absolute left-4 top-3 text-slate-400 text-base">🔍</span>
+                                                            <input 
+                                                                type="text" 
+                                                                className="w-full bg-white border border-slate-300 py-2.5 pl-11 pr-4 rounded-xl text-sm font-bold outline-none focus:border-blue-500 text-slate-700" 
+                                                                placeholder="Pesquisar por destino, origem, código (RT...), motorista ou placa..." 
+                                                                value={searchRota} 
+                                                                onChange={e => setSearchRota(e.target.value)} 
+                                                            />
+                                                        </div>
+
+                                                        <div className={`grid grid-cols-1 ${userRole === 'GESTOR' ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-3`}>
+                                                            {userRole === 'GESTOR' && (
+                                                                <div>
+                                                                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">Status da Viagem</label>
+                                                                    <select 
+                                                                        className="w-full border border-slate-300 p-2.5 rounded-xl text-sm font-bold text-slate-700 bg-white outline-none focus:border-blue-500"
+                                                                        value={filtroStatusRota}
+                                                                        onChange={e => setFiltroStatusRota(e.target.value)}
+                                                                    >
+                                                                        <option value="TODOS">📋 Todos os Status</option>
+                                                                        <option value="Pendente">⏳ Apenas Pendentes</option>
+                                                                        <option value="Concluída">✅ Apenas Concluídas</option>
+                                                                        <option value="Conferida">✔️ Já Conferidas (Auditadas)</option>
+                                                                    </select>
+                                                                </div>
+                                                            )}
+                                                            <div>
+                                                                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">Data de Início</label>
                                                                 <input 
-                                                                    type="text" 
-                                                                    className="w-full bg-white border border-slate-300 py-2.5 pl-11 pr-4 rounded-xl text-sm font-bold outline-none focus:border-blue-500 text-slate-700" 
-                                                                    placeholder="Pesquisar por destino, origem, código (RT...), motorista ou placa..." 
-                                                                    value={searchRota} 
-                                                                    onChange={e => setSearchRota(e.target.value)} 
+                                                                    type="date" 
+                                                                    className="w-full border border-slate-300 p-2.5 rounded-xl text-sm font-bold outline-none focus:border-blue-500 text-slate-700 bg-white" 
+                                                                    value={filtroRotaDataInicio} 
+                                                                    onChange={e => setFiltroRotaDataInicio(e.target.value)} 
                                                                 />
                                                             </div>
-                                                            {userRole === 'GESTOR' && (
-                                                                <select 
-                                                                    className="border border-slate-300 p-2.5 rounded-xl text-sm font-bold text-slate-700 bg-white outline-none focus:border-blue-500"
-                                                                    value={filtroStatusRota}
-                                                                    onChange={e => setFiltroStatusRota(e.target.value)}
-                                                                >
-                                                                    <option value="TODOS">📋 Todos os Status</option>
-                                                                    <option value="Pendente">⏳ Apenas Pendentes</option>
-                                                                    <option value="Concluída">✅ Apenas Concluídas</option>
-                                                                    <option value="Conferida">✔️ Já Conferidas (Auditadas)</option>
-                                                                </select>
-                                                            )}
+                                                            <div>
+                                                                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">Data de Fim</label>
+                                                                <input 
+                                                                    type="date" 
+                                                                    className="w-full border border-slate-300 p-2.5 rounded-xl text-sm font-bold outline-none focus:border-blue-500 text-slate-700 bg-white" 
+                                                                    value={filtroRotaDataFim} 
+                                                                    onChange={e => setFiltroRotaDataFim(e.target.value)} 
+                                                                />
+                                                            </div>
                                                         </div>
-                                                        {(searchRota || filtroStatusRota !== 'TODOS') && (
-                                                            <div className="flex justify-end">
-                                                                <button onClick={() => { setSearchRota(''); setFiltroStatusRota('TODOS'); }} className="text-[10px] font-black text-red-600 bg-red-50 px-3 py-1.5 rounded-lg border border-red-200 hover:bg-red-100 transition uppercase tracking-wider">
-                                                                    ❌ Limpar Pesquisa
+
+                                                        {(searchRota || filtroStatusRota !== 'TODOS' || filtroRotaDataInicio || filtroRotaDataFim) && (
+                                                            <div className="flex justify-end pt-2 border-t border-slate-200/70">
+                                                                <button onClick={() => { setSearchRota(''); setFiltroStatusRota('TODOS'); setFiltroRotaDataInicio(''); setFiltroRotaDataFim(''); }} className="text-[10px] font-black text-red-600 bg-red-50 px-3 py-1.5 rounded-lg border border-red-200 hover:bg-red-100 transition uppercase tracking-wider">
+                                                                    ❌ Limpar Todos os Filtros
                                                                 </button>
                                                             </div>
                                                         )}
