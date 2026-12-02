@@ -291,6 +291,8 @@
             const [isUploading, setIsUploading] = useState(false);
             
             const [searchTerm, setSearchTerm] = useState('');
+            const [searchRota, setSearchRota] = useState('');
+            const [filtroStatusRota, setFiltroStatusRota] = useState('TODOS');
             const [filtroHistCategoria, setFiltroHistCategoria] = useState('TODAS');
             const [filtroHistDataInicio, setFiltroHistDataInicio] = useState('');
             const [filtroHistDataFim, setFiltroHistDataFim] = useState('');
@@ -1183,7 +1185,21 @@
             };
 
             const lembretesFiltrados = isGlobal ? lembretes : lembretes.filter(l => l.placa === veiculoAtivo);
-            const rotasFiltradas = isGlobal ? rotasDashboard.slice().reverse() : rotasDashboard.filter(r => r.placa === veiculoAtivo).reverse();
+            const rotasFiltradas = (isGlobal ? rotasDashboard.slice().reverse() : rotasDashboard.filter(r => r.placa === veiculoAtivo).reverse()).filter(r => {
+                const termo = searchRota.toLowerCase();
+                const matchTexto = !termo || 
+                    (r.id && String(r.id).toLowerCase().includes(termo)) ||
+                    (r.origem && String(r.origem).toLowerCase().includes(termo)) ||
+                    (r.destino && String(r.destino).toLowerCase().includes(termo)) ||
+                    (r.motorista && String(r.motorista).toLowerCase().includes(termo)) ||
+                    (r.placa && String(r.placa).toLowerCase().includes(termo)) ||
+                    (r.observacoes && String(r.observacoes).toLowerCase().includes(termo));
+                
+                const matchStatus = filtroStatusRota === 'TODOS' || 
+                    (filtroStatusRota === 'Conferida' ? r.conferida : r.status === filtroStatusRota);
+
+                return matchTexto && matchStatus;
+            });
             const rotasExibicao = userRole === 'OPERACIONAL' ? rotasFiltradas.filter(r => r.status === 'Pendente') : rotasFiltradas;
             
             const renderSelectRota = () => (
@@ -2065,6 +2081,39 @@
                                                 </summary>
                                                 
                                                 <div className="p-4 md:p-6 space-y-4 bg-white">
+                                                    <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3 mb-4">
+                                                        <div className="flex flex-col md:flex-row gap-3">
+                                                            <div className="relative flex-1">
+                                                                <span className="absolute left-4 top-3 text-slate-400 text-base">🔍</span>
+                                                                <input 
+                                                                    type="text" 
+                                                                    className="w-full bg-white border border-slate-300 py-2.5 pl-11 pr-4 rounded-xl text-sm font-bold outline-none focus:border-blue-500 text-slate-700" 
+                                                                    placeholder="Pesquisar por destino, origem, código (RT...), motorista ou placa..." 
+                                                                    value={searchRota} 
+                                                                    onChange={e => setSearchRota(e.target.value)} 
+                                                                />
+                                                            </div>
+                                                            {userRole === 'GESTOR' && (
+                                                                <select 
+                                                                    className="border border-slate-300 p-2.5 rounded-xl text-sm font-bold text-slate-700 bg-white outline-none focus:border-blue-500"
+                                                                    value={filtroStatusRota}
+                                                                    onChange={e => setFiltroStatusRota(e.target.value)}
+                                                                >
+                                                                    <option value="TODOS">📋 Todos os Status</option>
+                                                                    <option value="Pendente">⏳ Apenas Pendentes</option>
+                                                                    <option value="Concluída">✅ Apenas Concluídas</option>
+                                                                    <option value="Conferida">✔️ Já Conferidas (Auditadas)</option>
+                                                                </select>
+                                                            )}
+                                                        </div>
+                                                        {(searchRota || filtroStatusRota !== 'TODOS') && (
+                                                            <div className="flex justify-end">
+                                                                <button onClick={() => { setSearchRota(''); setFiltroStatusRota('TODOS'); }} className="text-[10px] font-black text-red-600 bg-red-50 px-3 py-1.5 rounded-lg border border-red-200 hover:bg-red-100 transition uppercase tracking-wider">
+                                                                    ❌ Limpar Pesquisa
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                    </div>
                                                     {rotasExibicao.length === 0 ? <p className="text-sm text-slate-400 text-center py-6">Nenhuma rota registada para este veículo.</p> : null}
                                                     
                                                     {rotasExibicao.map(r => {
