@@ -1086,9 +1086,11 @@
                 const novosVeiculos = atualizarKmVeiculo(execucaoRota.kmFinal, placaRota);
                 setVeiculos(novosVeiculos);
 
+                const idAntigo = execucaoRota.id;
                 let novaData = dataPartida;
-                let finalId = execucaoRota.id;
+                let finalId = idAntigo;
                 let novasDespesas = despesas;
+                let novasDel = deletedKeys;
 
                 if (execucaoRota.status === 'Pendente') {
                     const partes = String(dataPartida).includes('-') ? String(dataPartida).split('-') : [String(agora.getFullYear()), String(agora.getMonth() + 1).padStart(2, '0'), String(agora.getDate()).padStart(2, '0')];
@@ -1098,23 +1100,37 @@
                     const baseId = `RT${yy}-${destCru}-${diaStr}${mesStr}`;
                     finalId = baseId;
                     let counter = 2;
-                    while (rotas.find(r => r.id === finalId && r.id !== execucaoRota.id)) { finalId = `${baseId}-${counter}`; counter++; }
+                    while (rotas.find(r => String(r.id) === String(finalId) && String(r.id) !== String(idAntigo))) {
+                        finalId = `${baseId}-${counter}`;
+                        counter++;
+                    }
 
                     const horaFim = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
                     const dataFimBr = agora.toLocaleDateString('pt-BR');
                     const dataInBr = `${diaStr}/${mesStr}/${anoStr}`;
                     novaData = `${dataInBr} ${horaPartida} até ${dataFimBr} ${horaFim}`;
 
-                    if (finalId !== execucaoRota.id) {
-                        novasDespesas = despesas.map(d => String(d.rotaVinculada) === String(execucaoRota.id) ? { ...d, rotaVinculada: finalId } : d);
+                    // SE O CÓDIGO MUDOU, BLOQUEIA O CÓDIGO ANTIGO PARA NÃO VOLTAR DA NUVEM!
+                    if (String(finalId) !== String(idAntigo)) {
+                        novasDel = { ...deletedKeys, rotas: [...deletedKeys.rotas, idAntigo] };
+                        setDeletedKeys(novasDel);
+                        novasDespesas = despesas.map(d => String(d.rotaVinculada) === String(idAntigo) ? { ...d, rotaVinculada: finalId } : d);
                         setDespesas(novasDespesas);
                     }
                 }
 
-                const novasRotas = rotas.map(r => r.id === execucaoRota.id ? { ...r, ...execucaoRota, id: finalId, placa: placaRota, data: novaData, status: 'Concluída' } : r);
+                const rotaConcluida = {
+                    ...execucaoRota,
+                    id: finalId,
+                    placa: placaRota,
+                    data: novaData,
+                    status: 'Concluída'
+                };
+
+                const novasRotas = rotas.map(r => String(r.id) === String(idAntigo) ? rotaConcluida : r);
                 setRotas(novasRotas);
-                salvarNaNuvem(novosVeiculos, novasDespesas, lembretes, novasRotas);
-                localStorage.removeItem(`rubi_frota_rascunho_rota_${execucaoRota.id}`);
+                salvarNaNuvem(novosVeiculos, novasDespesas, lembretes, novasRotas, funcionarios, novasDel);
+                localStorage.removeItem(`rubi_frota_rascunho_rota_${idAntigo}`);
                 localStorage.removeItem('rubi_frota_rascunho_rota');
                 setExecucaoRota(null);
                 alert('✅ Viagem salva e concluída com sucesso!');
