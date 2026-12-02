@@ -1030,38 +1030,94 @@
             };
 
             const iniciarExecucaoRota = (rota) => {
-                const rascunhoStr = localStorage.getItem('rubi_frota_rascunho_rota');
-                if (rascunhoStr) { try { const parsed = JSON.parse(rascunhoStr); if (parsed.id === rota.id) { setExecucaoRota(parsed); return; } }catch(e){} }
-                const agora = new Date(); const tzOffset = agora.getTimezoneOffset() * 60000;
+                setFormError('');
+                const rascunhoStr = localStorage.getItem(`rubi_frota_rascunho_rota_${rota.id}`);
+                if (rascunhoStr) {
+                    try {
+                        const parsed = JSON.parse(rascunhoStr);
+                        if (parsed && parsed.id === rota.id) { setExecucaoRota(parsed); return; }
+                    } catch(e){}
+                }
+                const agora = new Date();
+                const tzOffset = agora.getTimezoneOffset() * 60000;
                 const dataLocal = (new Date(agora.getTime() - tzOffset)).toISOString().split('T')[0];
                 const horaStr = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-                setExecucaoRota({ ...rota, data: dataLocal, horaInicial: horaStr, kmInicial: kmAtualNum });
+                const kmDaViatura = getKmAtual(rota.placa);
+                setExecucaoRota({
+                    ...rota,
+                    data: rota.data || dataLocal,
+                    horaInicial: rota.horaInicial || horaStr,
+                    kmInicial: (rota.kmInicial !== '' && rota.kmInicial !== undefined) ? rota.kmInicial : kmDaViatura
+                });
             };
 
-            const handleSalvarRascunhoRota = () => { localStorage.setItem('rubi_frota_rascunho_rota', JSON.stringify(execucaoRota)); alert('💾 Rascunho da viagem salvo!'); };
+            const handleSalvarRascunhoRota = () => {
+                if (!execucaoRota) return;
+                localStorage.setItem(`rubi_frota_rascunho_rota_${execucaoRota.id}`, JSON.stringify(execucaoRota));
+                const novasRotas = rotas.map(r => r.id === execucaoRota.id ? { ...r, ...execucaoRota } : r);
+                setRotas(novasRotas);
+                salvarNaNuvem(veiculos, despesas, lembretes, novasRotas);
+                setExecucaoRota(null);
+                alert('💾 Rascunho guardado! A viagem continua Pendente com os dados parciais salvos.');
+            };
 
             const handleConcluirRota = () => {
-                if(!execucaoRota.kmInicial || !execucaoRota.kmFinal || !execucaoRota.motorista) return setFormError('Motorista, KM Inicial e Final são obrigatórios.');
-                if(parseFloat(execucaoRota.kmFinal) <= parseFloat(execucaoRota.kmInicial)) return setFormError('O KM Final deve ser maior que o KM Inicial.');
-                if(!execucaoRota.data) return setFormError('A data de partida é obrigatória.');
+                if (!execucaoRota.motorista) {
+                    alert('⚠️ Selecione o Motorista Principal (se a lista estiver vazia, cadastre um motorista em Gerir Equipa).');
+                    return setFormError('Selecione o Motorista Principal.');
+                }
+                if (isNaN(parseFloat(execucaoRota.kmInicial)) || isNaN(parseFloat(execucaoRota.kmFinal))) {
+                    alert('⚠️ Preencha o KM de Partida e o KM de Chegada.');
+                    return setFormError('KM Inicial e KM Final são obrigatórios.');
+                }
+                if (parseFloat(execucaoRota.kmFinal) <= parseFloat(execucaoRota.kmInicial)) {
+                    alert('⚠️ O KM de Chegada deve ser maior que o KM de Partida.');
+                    return setFormError('O KM Final deve ser maior que o KM Inicial.');
+                }
+
+                const agora = new Date();
+                const tzOffset = agora.getTimezoneOffset() * 60000;
+                const dataHojeIso = (new Date(agora.getTime() - tzOffset)).toISOString().split('T')[0];
+                const dataPartida = execucaoRota.data || dataHojeIso;
+                const horaPartida = execucaoRota.horaInicial || agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
                 setFormError('');
-                const novosVeiculos = atualizarKmVeiculo(execucaoRota.kmFinal, veiculoAtivo); setVeiculos(novosVeiculos);
-                let novaData = execucaoRota.data; let finalId = execucaoRota.id; let novasDespesas = despesas;
+                const placaRota = execucaoRota.placa || veiculoAtivo;
+                const novosVeiculos = atualizarKmVeiculo(execucaoRota.kmFinal, placaRota);
+                setVeiculos(novosVeiculos);
+
+                let novaData = dataPartida;
+                let finalId = execucaoRota.id;
+                let novasDespesas = despesas;
 
                 if (execucaoRota.status === 'Pendente') {
-                    const [anoStr, mesStr, diaStr] = String(execucaoRota.data).split('-'); const yy = anoStr.slice(-2);
-                    const destCru = String(execucaoRota.destino).trim().split(' ')[0].toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                    const partes = String(dataPartida).includes('-') ? String(dataPartida).split('-') : [String(agora.getFullYear()), String(agora.getMonth() + 1).padStart(2, '0'), String(agora.getDate()).padStart(2, '0')];
+                    const [anoStr, mesStr, diaStr] = partes;
+                    const yy = anoStr.slice(-2);
+                    const destCru = String(execucaoRota.destino || 'ROTA').trim().split(' ')[0].toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
                     const baseId = `RT${yy}-${destCru}-${diaStr}${mesStr}`;
-                    finalId = baseId; let counter = 2;
-                    while(rotas.find(r => r.id === finalId && r.id !== execucaoRota.id)) { finalId = `${baseId}-${counter}`; counter++; }
-                    const agoraFim = new Date(); const horaFim = agoraFim.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); const dataFimBr = agoraFim.toLocaleDateString('pt-BR');
+                    finalId = baseId;
+                    let counter = 2;
+                    while (rotas.find(r => r.id === finalId && r.id !== execucaoRota.id)) { finalId = `${baseId}-${counter}`; counter++; }
+
+                    const horaFim = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                    const dataFimBr = agora.toLocaleDateString('pt-BR');
                     const dataInBr = `${diaStr}/${mesStr}/${anoStr}`;
-                    novaData = `${dataInBr} ${execucaoRota.horaInicial} até ${dataFimBr} ${horaFim}`;
-                    if (finalId !== execucaoRota.id) { novasDespesas = despesas.map(d => { if (String(d.rotaVinculada) === String(execucaoRota.id)) return { ...d, rotaVinculada: finalId }; return d; }); setDespesas(novasDespesas); }
+                    novaData = `${dataInBr} ${horaPartida} até ${dataFimBr} ${horaFim}`;
+
+                    if (finalId !== execucaoRota.id) {
+                        novasDespesas = despesas.map(d => String(d.rotaVinculada) === String(execucaoRota.id) ? { ...d, rotaVinculada: finalId } : d);
+                        setDespesas(novasDespesas);
+                    }
                 }
-                const novasRotas = rotas.map(r => r.id === execucaoRota.id ? { ...r, ...execucaoRota, id: finalId, data: novaData, status: 'Concluída' } : r);
-                setRotas(novasRotas); salvarNaNuvem(novosVeiculos, novasDespesas, lembretes, novasRotas);
-                localStorage.removeItem('rubi_frota_rascunho_rota'); setExecucaoRota(null); alert('✅ Viagem salva e concluída com sucesso!');
+
+                const novasRotas = rotas.map(r => r.id === execucaoRota.id ? { ...r, ...execucaoRota, id: finalId, placa: placaRota, data: novaData, status: 'Concluída' } : r);
+                setRotas(novasRotas);
+                salvarNaNuvem(novosVeiculos, novasDespesas, lembretes, novasRotas);
+                localStorage.removeItem(`rubi_frota_rascunho_rota_${execucaoRota.id}`);
+                localStorage.removeItem('rubi_frota_rascunho_rota');
+                setExecucaoRota(null);
+                alert('✅ Viagem salva e concluída com sucesso!');
             };
 
             const removerRota = (id) => {
@@ -2285,7 +2341,7 @@
                                                                     )}
                                                                     {userRole === 'GESTOR' && (
                                                                         <div className="flex gap-4 w-full justify-end">
-                                                                            <button onClick={() => { setExecucaoRota(r); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-amber-600 hover:text-amber-800 text-xs font-bold underline px-2 py-1">Editar Viagem</button>
+                                                                            <button onClick={() => { setFormError(''); if (r.status === 'Pendente') { iniciarExecucaoRota(r); } else { setExecucaoRota(r); } window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-amber-600 hover:text-amber-800 text-xs font-bold underline px-2 py-1">Editar Viagem</button>
                                                                             <button onClick={() => removerRota(r.id)} className="text-red-500 hover:text-red-700 text-xs font-bold underline px-2 py-1">Excluir</button>
                                                                         </div>
                                                                     )}
