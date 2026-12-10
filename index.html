@@ -797,7 +797,7 @@
             };
 
             const exportarBackup = () => {
-                const blob = new Blob([JSON.stringify({ veiculos, despesas, lembretes, rotas, funcionarios })], {type: "application/json"});
+                const blob = new Blob([JSON.stringify({ veiculos, despesas, lembretes, rotas, funcionarios, rotinas, historicoInspecoes }, null, 2)], {type: "application/json"});
                 const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Backup_RUBI_FROTA_${new Date().toISOString().split('T')[0]}.json`; a.click();
             };
 
