@@ -807,12 +807,34 @@
                 reader.onload = async (event) => {
                     try {
                         const parsed = JSON.parse(event.target.result);
-                        setVeiculos(Array.isArray(parsed.veiculos) ? parsed.veiculos : []); setDespesas(Array.isArray(parsed.despesas) ? parsed.despesas : []);
-                        setLembretes(Array.isArray(parsed.lembretes) ? parsed.lembretes : []); setRotas(Array.isArray(parsed.rotas) ? parsed.rotas : []);
-                        setFuncionarios(Array.isArray(parsed.funcionarios) ? parsed.funcionarios : []);
-                        salvarNaNuvem(parsed.veiculos || [], parsed.despesas || [], parsed.lembretes || [], parsed.rotas || [], parsed.funcionarios || []);
-                        alert("✅ Backup restaurado com sucesso!");
-                    } catch(err) { alert("❌ Arquivo de backup inválido!"); }
+                        const vLimpos = Array.isArray(parsed.veiculos) ? parsed.veiculos : [];
+                        const dLimpos = Array.isArray(parsed.despesas) ? parsed.despesas : [];
+                        const lLimpos = Array.isArray(parsed.lembretes) ? parsed.lembretes : [];
+                        const rLimpos = Array.isArray(parsed.rotas) ? parsed.rotas : [];
+                        const fLimpos = Array.isArray(parsed.funcionarios) ? parsed.funcionarios : [];
+                        const rotLimpos = (parsed.rotinas && typeof parsed.rotinas === 'object') ? parsed.rotinas : rotinas;
+                        const histLimpos = Array.isArray(parsed.historicoInspecoes) ? parsed.historicoInspecoes : historicoInspecoes;
+                        const emptyDeleted = { veiculos: [], despesas: [], rotas: [], lembretes: [], funcionarios: [] };
+
+                        setVeiculos(vLimpos); setDespesas(dLimpos); setLembretes(lLimpos);
+                        setRotas(rLimpos); setFuncionarios(fLimpos); setRotinas(rotLimpos);
+                        setHistoricoInspecoes(histLimpos); setDeletedKeys(emptyDeleted);
+
+                        const dbObj = { veiculos: vLimpos, despesas: dLimpos, lembretes: lLimpos, rotas: rLimpos, funcionarios: fLimpos, rotinas: rotLimpos, historicoInspecoes: histLimpos };
+                        localStorage.setItem('rubi_frota_db', JSON.stringify(dbObj));
+                        localStorage.setItem('rubi_frota_rotinas', JSON.stringify(rotLimpos));
+                        localStorage.setItem('rubi_frota_inspecoes_log', JSON.stringify(histLimpos));
+
+                        setSyncStatus('A restaurar na nuvem...');
+                        const pushResp = await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action: 'sincronizar', ...dbObj }) });
+                        const resJson = await pushResp.json();
+                        setSyncStatus(resJson.status === 'sucesso' ? 'Sincronizado' : 'Erro Sync');
+                        alert("✅ Backup limpo restaurado e sincronizado na planilha com sucesso!");
+                    } catch(err) {
+                        setSyncStatus('Erro Restauro');
+                        alert("❌ Arquivo de backup inválido ou falha de conexão!");
+                    }
+                    e.target.value = '';
                 };
                 reader.readAsText(file);
             };
@@ -897,11 +919,21 @@
 
             const handleAddDespesa = () => {
                 if (isGlobal && !novaDespesa.placa) return alert('Selecione a viatura para este registo no topo do formulário.');
-                let valorFinal = novaDespesa.valor; let descricaoFinal = novaDespesa.descricao;
-                if (view === 'abastecimento' && novaDespesa.litros && novaDespesa.precoLitro) { 
-                    const resumo = `[${novaDespesa.litros}L a R$${novaDespesa.precoLitro}/L]`; descricaoFinal = descricaoFinal ? `${resumo} ${descricaoFinal}` : resumo; 
-                }
-                if (view === 'os') {
+                let valorFinal = novaDespesa.valor; let descricaoFinal = String(novaDespesa.descricao || '');
+                let categoriaFinal = novaDespesa.categoria;
+                if (view === 'abastecimento') {
+                    categoriaFinal = 'Abastecimento';
+                    if (novaDespesa.litros && novaDespesa.precoLitro) {
+                        const resumo = `[${novaDespesa.litros}L a R$${novaDespesa.precoLitro}/L]`;
+                        descricaoFinal = descricaoFinal.replace(/^\[.*?L a R\$.*?\/L\]\s*/, '').trim();
+                        descricaoFinal = descricaoFinal ? `${resumo} ${descricaoFinal}` : resumo;
+                    }
+                } else if (view === 'despesaGeral' && !['Pedágio', 'Alimentação', 'Estacionamento', 'Hospedagem', 'Outras Despesas'].includes(categoriaFinal)) {
+                    categoriaFinal = 'Pedágio';
+                } else if (view === 'os') {
+                    if (!['Mecânica / Manutenção', 'Troca de Óleo / Filtros', 'Pneus / Borracharia', 'Lavagem / Estética'].includes(categoriaFinal)) {
+                        categoriaFinal = 'Mecânica / Manutenção';
+                    }
                     const totalOS = (parseFloat(novaDespesa.valorMaoObra) || 0) + (parseFloat(novaDespesa.valorPecas) || 0);
                     if (totalOS > 0) valorFinal = totalOS.toFixed(2);
                 }
@@ -912,7 +944,16 @@
                 let novosVeiculos = veiculos;
                 if (novaDespesa.km) { novosVeiculos = atualizarKmVeiculo(novaDespesa.km, placaAlvo); setVeiculos(novosVeiculos); }
 
-                const registoPronto = { ...novaDespesa, id: novaDespesa.id || Date.now(), valor: valorFinal, descricao: descricaoFinal, placa: placaAlvo };
+                const registoPronto = {
+                    ...novaDespesa,
+                    id: novaDespesa.id || Date.now(),
+                    categoria: categoriaFinal,
+                    tipoOS: view === 'os' ? (novaDespesa.tipoOS || 'Corretiva') : '',
+                    localOS: view === 'os' ? (novaDespesa.localOS || 'Externa') : '',
+                    valor: valorFinal,
+                    descricao: descricaoFinal,
+                    placa: placaAlvo
+                };
                 let novasDespesas = [...despesas];
                 
                 if (editingDespesaIndex !== null) { novasDespesas[editingDespesaIndex] = registoPronto; alert('✅ Registo atualizado!'); } 
@@ -1477,9 +1518,9 @@
                                         <button onClick={() => {setView('historico'); setShowCadastro(false); setShowCadastroFunc(false);}} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'historico' && !showCadastro && !showCadastroFunc ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>🧾</span> Histórico (Caixa)</button>
                                         
                                         <div className="h-px bg-slate-800 my-2"></div>
-                                        <button onClick={() => {setView('abastecimento'); setShowCadastro(false); setShowCadastroFunc(false);}} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'abastecimento' && !showCadastro && !showCadastroFunc ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>⛽</span> Registar Posto</button>
-                                        <button onClick={() => {setView('despesaGeral'); setShowCadastro(false); setShowCadastroFunc(false);}} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'despesaGeral' && !showCadastro && !showCadastroFunc ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>💸</span> Registar Despesa</button>
-                                        <button onClick={() => {setView('os'); setShowCadastro(false); setShowCadastroFunc(false);}} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'os' && !showCadastro && !showCadastroFunc ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>🔧</span> Registar O.S.</button>
+                                        <button onClick={() => {setView('abastecimento'); setShowCadastro(false); setShowCadastroFunc(false); if(editingDespesaIndex === null) setNovaDespesa({...defaultDespesa, categoria: 'Abastecimento'});}} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'abastecimento' && !showCadastro && !showCadastroFunc ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>⛽</span> Registar Posto</button>
+                                        <button onClick={() => {setView('despesaGeral'); setShowCadastro(false); setShowCadastroFunc(false); if(editingDespesaIndex === null) setNovaDespesa({...defaultDespesa, categoria: 'Pedágio'});}} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'despesaGeral' && !showCadastro && !showCadastroFunc ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>💸</span> Registar Despesa</button>
+                                        <button onClick={() => {setView('os'); setShowCadastro(false); setShowCadastroFunc(false); if(editingDespesaIndex === null) setNovaDespesa({...defaultDespesa, categoria: 'Mecânica / Manutenção'});}} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'os' && !showCadastro && !showCadastroFunc ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>🔧</span> Registar O.S.</button>
                                         
                                         <div className="h-px bg-slate-800 my-2"></div>
                                         <button onClick={() => {setShowCadastro(!showCadastro); setShowCadastroFunc(false); setEditingVeicPlaca(null);}} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${showCadastro ? 'bg-slate-700 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>🚘</span> {showCadastro ? 'Fechar Área de Veículos' : 'Gerir Veículos'}</button>
@@ -1490,9 +1531,9 @@
                                 ) : (
                                     <>
                                         <button onClick={() => setView('rotas')} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'rotas' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>🗺️</span> Minhas Viagens</button>
-                                        <button onClick={() => setView('abastecimento')} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'abastecimento' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>⛽</span> Registar Posto</button>
-                                        <button onClick={() => setView('despesaGeral')} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'despesaGeral' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>💸</span> Registar Despesa</button>
-                                        <button onClick={() => setView('os')} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'os' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>🔧</span> Registar O.S.</button>
+                                        <button onClick={() => {setView('abastecimento'); setNovaDespesa({...defaultDespesa, categoria: 'Abastecimento'});}} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'abastecimento' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>⛽</span> Registar Posto</button>
+                                        <button onClick={() => {setView('despesaGeral'); setNovaDespesa({...defaultDespesa, categoria: 'Pedágio'});}} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'despesaGeral' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>💸</span> Registar Despesa</button>
+                                        <button onClick={() => {setView('os'); setNovaDespesa({...defaultDespesa, categoria: 'Mecânica / Manutenção'});}} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'os' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>🔧</span> Registar O.S.</button>
                                         <button onClick={() => setView('inspecoes')} className={`text-left p-3 rounded-xl text-sm font-bold flex items-center gap-3 transition-colors ${view === 'inspecoes' ? 'bg-red-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}><span>🚨</span> Inspeções Obrigatorias</button>
                                     </>
                                 )}
