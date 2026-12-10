@@ -1303,7 +1303,7 @@
                 ? (isGlobal ? rotas.slice() : rotas.filter(r => r.placa === veiculoAtivo))
                 : (isGlobal ? rotasDashboard.slice() : rotasDashboard.filter(r => r.placa === veiculoAtivo));
 
-            const rotasFiltradas = baseRotasLista.filter(r => {
+            const rotasPreStatus = baseRotasLista.filter(r => {
                 const termo = searchRota.toLowerCase();
                 const matchTexto = !termo || 
                     (r.id && String(r.id).toLowerCase().includes(termo)) ||
@@ -1312,9 +1312,6 @@
                     (r.motorista && String(r.motorista).toLowerCase().includes(termo)) ||
                     (r.placa && String(r.placa).toLowerCase().includes(termo)) ||
                     (r.observacoes && String(r.observacoes).toLowerCase().includes(termo));
-                
-                const matchStatus = filtroStatusRota === 'TODOS' || 
-                    (filtroStatusRota === 'Conferida' ? r.conferida : r.status === filtroStatusRota);
 
                 let matchData = true;
                 if (filtroRotaDataInicio || filtroRotaDataFim) {
@@ -1327,7 +1324,22 @@
                     }
                 }
 
-                return matchTexto && matchStatus && matchData;
+                return matchTexto && matchData;
+            });
+
+            const contagemStatusRotas = {
+                todas: rotasPreStatus.length,
+                pendentes: rotasPreStatus.filter(r => r.status === 'Pendente').length,
+                semConferencia: rotasPreStatus.filter(r => r.status === 'Concluída' && !r.conferida).length,
+                conferidas: rotasPreStatus.filter(r => r.status === 'Concluída' && r.conferida).length
+            };
+
+            const rotasFiltradas = rotasPreStatus.filter(r => {
+                if (filtroStatusRota === 'TODOS') return true;
+                if (filtroStatusRota === 'Pendente') return r.status === 'Pendente';
+                if (filtroStatusRota === 'SemConferencia') return r.status === 'Concluída' && !r.conferida;
+                if (filtroStatusRota === 'Conferida') return r.status === 'Concluída' && !!r.conferida;
+                return r.status === filtroStatusRota;
             }).sort((a, b) => {
                 if (a.status === 'Pendente' && b.status !== 'Pendente') return -1;
                 if (a.status !== 'Pendente' && b.status === 'Pendente') return 1;
@@ -2215,6 +2227,43 @@
                                                 
                                                 <div className="p-4 md:p-6 space-y-4 bg-white">
                                                     <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3 mb-4">
+                                                        {userRole === 'GESTOR' && (
+                                                            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setFiltroStatusRota('TODOS')}
+                                                                    className={`p-2.5 rounded-xl text-xs font-black uppercase tracking-wide border transition flex items-center justify-center gap-1.5 ${filtroStatusRota === 'TODOS' ? 'bg-slate-800 text-white border-slate-900 shadow-md' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'}`}
+                                                                >
+                                                                    <span>📋 Todas</span>
+                                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] ${filtroStatusRota === 'TODOS' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'}`}>{contagemStatusRotas.todas}</span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setFiltroStatusRota('Pendente')}
+                                                                    className={`p-2.5 rounded-xl text-xs font-black uppercase tracking-wide border transition flex items-center justify-center gap-1.5 ${filtroStatusRota === 'Pendente' ? 'bg-amber-500 text-white border-amber-600 shadow-md' : 'bg-white text-amber-700 border-amber-200 hover:bg-amber-50'}`}
+                                                                >
+                                                                    <span>⏳ Pendentes</span>
+                                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] ${filtroStatusRota === 'Pendente' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'}`}>{contagemStatusRotas.pendentes}</span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setFiltroStatusRota('SemConferencia')}
+                                                                    className={`p-2.5 rounded-xl text-xs font-black uppercase tracking-wide border transition flex items-center justify-center gap-1.5 ${filtroStatusRota === 'SemConferencia' ? 'bg-emerald-600 text-white border-emerald-700 shadow-md' : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'}`}
+                                                                >
+                                                                    <span>✅ Sem Conferência</span>
+                                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] ${filtroStatusRota === 'SemConferencia' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-800'}`}>{contagemStatusRotas.semConferencia}</span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setFiltroStatusRota('Conferida')}
+                                                                    className={`p-2.5 rounded-xl text-xs font-black uppercase tracking-wide border transition flex items-center justify-center gap-1.5 ${filtroStatusRota === 'Conferida' ? 'bg-blue-600 text-white border-blue-700 shadow-md' : 'bg-white text-blue-700 border-blue-200 hover:bg-blue-50'}`}
+                                                                >
+                                                                    <span>✔️ Já Conferidas</span>
+                                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] ${filtroStatusRota === 'Conferida' ? 'bg-white/20 text-white' : 'bg-blue-100 text-blue-800'}`}>{contagemStatusRotas.conferidas}</span>
+                                                                </button>
+                                                            </div>
+                                                        )}
+
                                                         <div className="relative">
                                                             <span className="absolute left-4 top-3 text-slate-400 text-base">🔍</span>
                                                             <input 
@@ -2226,22 +2275,7 @@
                                                             />
                                                         </div>
 
-                                                        <div className={`grid grid-cols-1 ${userRole === 'GESTOR' ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-3`}>
-                                                            {userRole === 'GESTOR' && (
-                                                                <div>
-                                                                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">Status da Viagem</label>
-                                                                    <select 
-                                                                        className="w-full border border-slate-300 p-2.5 rounded-xl text-sm font-bold text-slate-700 bg-white outline-none focus:border-blue-500"
-                                                                        value={filtroStatusRota}
-                                                                        onChange={e => setFiltroStatusRota(e.target.value)}
-                                                                    >
-                                                                        <option value="TODOS">📋 Todos os Status</option>
-                                                                        <option value="Pendente">⏳ Apenas Pendentes</option>
-                                                                        <option value="Concluída">✅ Apenas Concluídas</option>
-                                                                        <option value="Conferida">✔️ Já Conferidas (Auditadas)</option>
-                                                                    </select>
-                                                                </div>
-                                                            )}
+                                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                                             <div>
                                                                 <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">Data de Início</label>
                                                                 <input 
